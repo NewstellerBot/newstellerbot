@@ -27,7 +27,8 @@ export function createBot(token: string): Bot {
         "1. Add this bot as admin to both source and target channels\n" +
         "2. Get channel IDs (forward a message from the channel to @userinfobot)\n" +
         '3. Run /add with the IDs and target language, e.g.:\n   /add -1001234 -1005678 English\n\n' +
-        "The language can be multiple words, e.g.: Brazilian Portuguese"
+        "The language can be multiple words, e.g.: Brazilian Portuguese\n\n" +
+        "/test <language> <text> — Test translation without sending to a channel"
     );
   });
 
@@ -78,10 +79,51 @@ export function createBot(token: string): Bot {
     await ctx.reply("Configured translations:\n\n" + lines.join("\n"));
   });
 
+  bot.command("test", async (ctx) => {
+    const args = ctx.match?.trim();
+    if (!args) {
+      await ctx.reply(
+        "Usage: /test <language> <text>\n" +
+          "Example: /test English Привет, как дела?"
+      );
+      return;
+    }
+
+    const firstSpace = args.indexOf(" ");
+    if (firstSpace === -1) {
+      await ctx.reply("Please provide both a language and text to translate.");
+      return;
+    }
+
+    const language = args.slice(0, firstSpace);
+    const text = args.slice(firstSpace + 1);
+
+    try {
+      const translated = await translateText(text, language);
+      await ctx.reply(`Original: ${text}\n\nTranslated (${language}): ${translated}`);
+    } catch (err: any) {
+      await ctx.reply(`Translation failed: ${err.message}`);
+    }
+  });
+
+  bot.on("channel_post", async (ctx, next) => {
+    console.log("Received channel_post from:", ctx.channelPost.chat.id, ctx.channelPost.chat.title);
+    await next();
+  });
+
+  bot.on("message", async (ctx, next) => {
+    console.log("Received message from chat:", ctx.chat.id, ctx.chat.type);
+    await next();
+  });
+
   bot.on("channel_post:text", async (ctx) => {
     const channelId = ctx.channelPost.chat.id.toString();
+    console.log("channel_post:text from", channelId);
     const config = findTranslationBySource(channelId);
-    if (!config) return;
+    if (!config) {
+      console.log("No config found for", channelId);
+      return;
+    }
 
     const translated = await translateText(
       ctx.channelPost.text,
